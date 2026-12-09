@@ -5265,3 +5265,61 @@ p.sc-wrapper-p,
         grid-template-columns: 1fr;
     }
 }
+
+/* ── Post-Update Changelog Modal ── */
+.modal.sc-changelog-modal-container {
+    width: min(760px, 92vw);
+    max-width: 760px;
+    max-height: 88vh;
+}
+
+.sc-changelog-modal {
+    padding: 24px 28px;
+    max-width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.sc-changelog-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.sc-changelog-title {
+    font-size: 1.35em;
+    font-weight: 700;
+    color: var(--text-normal);
+}
+
+.sc-changelog-version-pill {
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 0.8em;
+    font-weight: 600;
+    background: var(--interactive-accent);
+    color: var(--text-on-accent);
+    flex-shrink: 0;
+}
+
+.sc-changelog-body {
+    max-height: 56vh;
+    overflow-y: auto;
+    padding-right: 6px;
+}
+
+.sc-changelog-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-top: 12px;
+    border-top: 1px solid var(--background-modifier-border);
+}
+
+.sc-changelog-sponsor-btn {
+    cursor: pointer;
+}

@@ -8,7 +8,7 @@
  * @license MIT
  */
 
-import { Plugin, Editor, Menu } from 'obsidian';
+import { Plugin, Editor, Menu, requestUrl } from 'obsidian';
 import { SpecialCalloutsSettings, CustomLayoutBoxPreset } from './src/types';
 import { DEFAULT_SETTINGS } from './src/constants';
 import { CalloutProcessor } from './src/processor';
@@ -17,6 +17,7 @@ import { isCursorInMultiCallout } from './src/utils';
 import { SpecialCalloutsSettingTab } from './src/settings/SettingsTab';
 import { InsertCalloutModal } from './src/modals/InsertCalloutModal';
 import { MultiColumnBuilderModal } from './src/modals/MultiColumnBuilderModal';
+import { ChangelogModal } from './src/modals/ChangelogModal';
 
 /**
  * Formats the "Default Callout Metadata" setting into the parenthesised form the renderer
@@ -149,6 +150,14 @@ export default class SpecialCallouts extends Plugin {
                 });
             })
         );
+
+        // Defer post-update changelog check until layout is ready so cold boot stays instant
+        this.app.workspace.onLayoutReady(() => {
+            const changelogTimer = window.setTimeout(() => {
+                void this.checkVersionChangelog();
+            }, 1000);
+            this.register(() => window.clearTimeout(changelogTimer));
+        });
     }
 
     private openStudioForEditor(editor: Editor): void {
@@ -168,6 +177,14 @@ export default class SpecialCallouts extends Plugin {
             id: 'open-special-callout-studio',
             name: 'Special Callout Studio (Create / Edit Single & Multi)...',
             editorCallback: (editor) => this.openStudioForEditor(editor)
+        });
+
+        this.addCommand({
+            id: 'view-changelog',
+            name: "View What's New / Changelog",
+            callback: () => {
+                void this.openChangelogModal();
+            }
         });
 
         this.registerStyleCommands();
@@ -258,6 +275,56 @@ export default class SpecialCallouts extends Plugin {
 
     onunload(): void {
         this.processor.cleanup();
+    }
+
+    /**
+     * Checks if the plugin was freshly installed or updated and shows the changelog modal once.
+     */
+    private async checkVersionChangelog(): Promise<void> {
+        const currentVersion = this.manifest.version;
+        if (!this.settings.lastVersion || this.settings.lastVersion !== currentVersion) {
+            this.settings.lastVersion = currentVersion;
+            await this.saveSettings();
+            await this.openChangelogModal();
+        }
+    }
+
+    /**
+     * Fetches version.md from GitHub (main, with dev fallback) and displays the ChangelogModal.
+     */
+    async openChangelogModal(): Promise<void> {
+        try {
+            const currentVersion = this.manifest.version;
+            let content = '';
+
+            try {
+                const mainUrl = 'https://raw.githubusercontent.com/RohitNahar-Offical/special-callouts-enhanced/main/version.md';
+                const response = await requestUrl({ url: mainUrl });
+                if (response.status === 200 && response.text) {
+                    content = response.text;
+                }
+            } catch {
+                // Network or branch unreachable
+            }
+
+            if (!content || !content.includes(currentVersion)) {
+                try {
+                    const devUrl = 'https://raw.githubusercontent.com/RohitNahar-Offical/special-callouts-enhanced/dev/version.md';
+                    const devResponse = await requestUrl({ url: devUrl });
+                    if (devResponse.status === 200 && devResponse.text) {
+                        content = devResponse.text;
+                    }
+                } catch {
+                    // Fallback failed
+                }
+            }
+
+            if (content && content.trim().length > 0) {
+                new ChangelogModal(this.app, content, currentVersion).open();
+            }
+        } catch (err) {
+            console.error('Special Callouts Enhanced: failed to display changelog', err as Error);
+        }
     }
 
     /**

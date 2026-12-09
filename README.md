@@ -135,10 +135,11 @@ cp -r skills/special-callouts ~/.claude/skills/
 
 ## 🔒 Privacy & Permissions
 
-Special Callouts Enhanced runs **100% locally** inside Obsidian with zero telemetry, analytics, or external network requests. The following Obsidian APIs are used strictly for user-initiated features:
+Special Callouts Enhanced collects **zero telemetry or analytics**, and all callout rendering and settings stay **100% local** in your vault. The following Obsidian APIs and permissions are used strictly for specific features:
 
 - **Vault Enumeration (`vault.getMarkdownFiles()`):** Used solely in the Callout Studio rich-text editor (`src/ui/UIComponents.ts`) when you type `[[` to suggest internal note titles (`basename`) for wikilink autocomplete. File contents are never read, scanned, or stored.
 - **Clipboard Access (`navigator.clipboard.writeText()`):** Used solely when you click **Export JSON** in plugin settings (`src/settings/SettingsTab.ts`) to copy your settings backup to the system clipboard. The plugin **never reads** from your clipboard.
+- **Network Request (`requestUrl`):** Used solely in `main.ts` to fetch the read-only `version.md` release notes from this plugin's GitHub repository (`raw.githubusercontent.com/RohitNahar-Offical/special-callouts-enhanced`) once after a plugin update (or when running **View What's New / Changelog**). No vault data, settings, or user information is ever transmitted.
 
 ---
 

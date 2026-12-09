@@ -27,7 +27,7 @@ __export(main_exports, {
   default: () => SpecialCallouts
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian8 = require("obsidian");
+var import_obsidian9 = require("obsidian");
 
 // src/constants.ts
 var BG_TINT_OPACITY = 15;
@@ -569,7 +569,8 @@ var DEFAULT_SETTINGS = {
   standardStyles: { ...DEFAULT_STANDARD_STYLES },
   customLayouts: buildStarterCustomLayouts(),
   defaultMetadata: "",
-  universalDefaults: { ...DEFAULT_UNIVERSAL_DEFAULTS }
+  universalDefaults: { ...DEFAULT_UNIVERSAL_DEFAULTS },
+  lastVersion: ""
 };
 
 // src/utils.ts
@@ -6699,6 +6700,58 @@ var ConfirmResetModal = class extends BaseScModal {
   }
 };
 
+// src/modals/ChangelogModal.ts
+var import_obsidian8 = require("obsidian");
+var ChangelogModal = class extends import_obsidian8.Modal {
+  constructor(app, content, version = "") {
+    super(app);
+    this.content = content;
+    this.version = version;
+    this.renderComponent = new import_obsidian8.Component();
+  }
+  onOpen() {
+    const { contentEl, modalEl } = this;
+    contentEl.empty();
+    modalEl.addClass("sc-changelog-modal-container");
+    contentEl.addClass("sc-changelog-modal");
+    const header = contentEl.createDiv({ cls: "sc-changelog-header" });
+    header.createDiv({
+      cls: "sc-changelog-title",
+      text: "What's new in Special Callouts Enhanced"
+    });
+    if (this.version) {
+      header.createSpan({
+        cls: "sc-changelog-version-pill",
+        text: `v${this.version}`
+      });
+    }
+    const body = contentEl.createDiv({ cls: "sc-changelog-body" });
+    this.renderComponent.load();
+    import_obsidian8.MarkdownRenderer.render(this.app, this.content, body, "", this.renderComponent).catch((err) => {
+      console.error("Special Callouts Enhanced: failed to render changelog markdown", err);
+    });
+    const footer = contentEl.createDiv({ cls: "sc-changelog-footer" });
+    const sponsorBtn = footer.createEl("button", {
+      type: "button",
+      text: "Support the developer",
+      cls: "sc-changelog-sponsor-btn"
+    });
+    sponsorBtn.onclick = () => {
+      window.open("https://github.com/sponsors/RohitNahar-Offical", "_blank");
+    };
+    const closeBtn = footer.createEl("button", {
+      type: "button",
+      text: "Got it!",
+      cls: "mod-cta"
+    });
+    closeBtn.onclick = () => this.close();
+  }
+  onClose() {
+    this.renderComponent.unload();
+    this.contentEl.empty();
+  }
+};
+
 // main.ts
 function formatMetadata(raw) {
   const meta = (raw || "").trim();
@@ -6706,7 +6759,7 @@ function formatMetadata(raw) {
   const inner = meta.startsWith("(") && meta.endsWith(")") ? meta.slice(1, -1).trim() : meta;
   return inner ? ` (${inner})` : "";
 }
-var SpecialCallouts = class extends import_obsidian8.Plugin {
+var SpecialCallouts = class extends import_obsidian9.Plugin {
   constructor() {
     super(...arguments);
     this.registeredStyleCommands = /* @__PURE__ */ new Set();
@@ -6785,6 +6838,12 @@ var SpecialCallouts = class extends import_obsidian8.Plugin {
         });
       })
     );
+    this.app.workspace.onLayoutReady(() => {
+      const changelogTimer = window.setTimeout(() => {
+        void this.checkVersionChangelog();
+      }, 1e3);
+      this.register(() => window.clearTimeout(changelogTimer));
+    });
   }
   openStudioForEditor(editor) {
     if (isCursorInMultiCallout(editor)) {
@@ -6801,6 +6860,13 @@ var SpecialCallouts = class extends import_obsidian8.Plugin {
       id: "open-special-callout-studio",
       name: "Special Callout Studio (Create / Edit Single & Multi)...",
       editorCallback: (editor) => this.openStudioForEditor(editor)
+    });
+    this.addCommand({
+      id: "view-changelog",
+      name: "View What's New / Changelog",
+      callback: () => {
+        void this.openChangelogModal();
+      }
     });
     this.registerStyleCommands();
   }
@@ -6887,6 +6953,49 @@ ${boxLines}
   }
   onunload() {
     this.processor.cleanup();
+  }
+  /**
+   * Checks if the plugin was freshly installed or updated and shows the changelog modal once.
+   */
+  async checkVersionChangelog() {
+    const currentVersion = this.manifest.version;
+    if (!this.settings.lastVersion || this.settings.lastVersion !== currentVersion) {
+      this.settings.lastVersion = currentVersion;
+      await this.saveSettings();
+      await this.openChangelogModal();
+    }
+  }
+  /**
+   * Fetches version.md from GitHub (main, with dev fallback) and displays the ChangelogModal.
+   */
+  async openChangelogModal() {
+    try {
+      const currentVersion = this.manifest.version;
+      let content = "";
+      try {
+        const mainUrl = "https://raw.githubusercontent.com/RohitNahar-Offical/special-callouts-enhanced/main/version.md";
+        const response = await (0, import_obsidian9.requestUrl)({ url: mainUrl });
+        if (response.status === 200 && response.text) {
+          content = response.text;
+        }
+      } catch (e) {
+      }
+      if (!content || !content.includes(currentVersion)) {
+        try {
+          const devUrl = "https://raw.githubusercontent.com/RohitNahar-Offical/special-callouts-enhanced/dev/version.md";
+          const devResponse = await (0, import_obsidian9.requestUrl)({ url: devUrl });
+          if (devResponse.status === 200 && devResponse.text) {
+            content = devResponse.text;
+          }
+        } catch (e) {
+        }
+      }
+      if (content && content.trim().length > 0) {
+        new ChangelogModal(this.app, content, currentVersion).open();
+      }
+    } catch (err) {
+      console.error("Special Callouts Enhanced: failed to display changelog", err);
+    }
   }
   /**
    * Loads settings, filling in defaults the saved file predates.

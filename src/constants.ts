@@ -633,7 +633,8 @@ export const DEFAULT_SETTINGS: SpecialCalloutsSettings = {
     standardStyles: { ...DEFAULT_STANDARD_STYLES },
     customLayouts: buildStarterCustomLayouts(),
     defaultMetadata: '',
-    universalDefaults: { ...DEFAULT_UNIVERSAL_DEFAULTS }
+    universalDefaults: { ...DEFAULT_UNIVERSAL_DEFAULTS },
+    lastVersion: ''
 };
 
 /**

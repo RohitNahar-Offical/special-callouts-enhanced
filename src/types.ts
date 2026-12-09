@@ -97,6 +97,7 @@ export interface SpecialCalloutsSettings {
     customLayouts: Array<CustomLayout>;
     defaultMetadata?: string;
     universalDefaults?: UniversalDefaults;
+    lastVersion?: string;
 }
 
 /**
