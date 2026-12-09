@@ -399,7 +399,7 @@ export class SpecialCalloutsSettingTab extends PluginSettingTab {
             const emptyCard = container.createDiv({ cls: 'sc-settings-empty' });
             const emptyIcon = emptyCard.createDiv({ cls: 'sc-settings-empty-icon' });
             setIcon(emptyIcon, 'layout-grid');
-            emptyCard.createEl('h4', { text: 'No Multi-Callout Presets Saved' });
+            emptyCard.createDiv({ text: 'No Multi-Callout Presets Saved', cls: 'sc-settings-empty-title' });
             emptyCard.createEl('p', {
                 text: 'Design reusable dashboard grids with custom box colors, icons, and layouts.',
                 cls: 'sc-section-desc'
@@ -444,7 +444,7 @@ export class SpecialCalloutsSettingTab extends PluginSettingTab {
                 const bg = grad || (box?.bgColor ? `color-mix(in srgb, ${box.bgColor} 18%, transparent)` : 'var(--background-secondary)');
                 const border = box?.borderColor || box?.bgColor || 'var(--background-modifier-border)';
                 miniBox.setCssProps({
-                    'grid-area': areaId,
+                    '--sc-mini-area': areaId,
                     '--sc-mini-bg': bg,
                     '--sc-mini-border': border,
                     '--sc-mini-title': box?.titleColor || 'var(--text-normal)'
@@ -705,7 +705,9 @@ export class SpecialCalloutsSettingTab extends PluginSettingTab {
             .setDesc('Default outline thickness and line pattern')
             .addDropdown(drop => {
                 drop.addOption('', 'Default Width');
-                ['1px', '2px', '3px', '4px', '5px', '6px'].forEach(w => drop.addOption(w, w));
+                for (const w of ['1px', '2px', '3px', '4px', '5px', '6px']) {
+                    drop.addOption(w, w);
+                }
                 drop.setValue(u.borderWidth || '');
                 drop.onChange((val) => {
                     u.borderWidth = val;
@@ -714,9 +716,9 @@ export class SpecialCalloutsSettingTab extends PluginSettingTab {
             })
             .addDropdown(drop => {
                 drop.addOption('', 'Default');
-                ['solid', 'dashed', 'dotted', 'double', 'groove', 'none'].forEach(s =>
-                    drop.addOption(s, s.charAt(0).toUpperCase() + s.slice(1))
-                );
+                for (const s of ['solid', 'dashed', 'dotted', 'double', 'groove', 'none']) {
+                    drop.addOption(s, s.charAt(0).toUpperCase() + s.slice(1));
+                }
                 drop.setValue(u.borderStyle || '');
                 drop.onChange((val) => {
                     u.borderStyle = val;
@@ -743,7 +745,9 @@ export class SpecialCalloutsSettingTab extends PluginSettingTab {
             .setDesc('Default column count for bullet and numbered lists')
             .addDropdown(drop => {
                 drop.addOption('1', 'Normal (1 Column)');
-                ['2', '3', '4', '5', '6'].forEach(n => drop.addOption(n, `${n} Columns`));
+                for (const n of ['2', '3', '4', '5', '6']) {
+                    drop.addOption(n, `${n} Columns`);
+                }
                 drop.setValue((u.col || 1).toString());
                 drop.onChange((val) => {
                     u.col = parseInt(val, 10) || 1;
@@ -1051,7 +1055,7 @@ export class SpecialCalloutsSettingTab extends PluginSettingTab {
     private createGuideTable(container: HTMLElement, title: string, rows: [string, string][]): void {
         const section = container.createDiv({ cls: 'sc-guide-card' });
         if (title) {
-            section.createEl('h4', { text: title, cls: 'sc-guide-heading' });
+            section.createDiv({ text: title, cls: 'sc-guide-heading' });
         }
         const table = section.createEl('table', { cls: 'sc-guide-table' });
 
@@ -1065,7 +1069,7 @@ export class SpecialCalloutsSettingTab extends PluginSettingTab {
 
     private createGuideCodeCard(container: HTMLElement, title: string, syntax: string, desc: string): void {
         const card = container.createDiv({ cls: 'sc-guide-card' });
-        card.createEl('h4', { text: title, cls: 'sc-guide-heading' });
+        card.createDiv({ text: title, cls: 'sc-guide-heading' });
         const pre = card.createEl('pre', { cls: 'sc-guide-pre' });
         pre.createEl('code', { text: syntax });
         card.createEl('p', { text: desc, cls: 'sc-guide-desc' });

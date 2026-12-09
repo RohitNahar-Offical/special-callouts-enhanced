@@ -5231,8 +5231,8 @@ var MultiColumnBuilderModal = class extends BaseScModal {
       const block = gridCanvas.createDiv({ cls: `sc-builder-block${isSelected ? " is-selected" : ""}` });
       block.dataset.areaId = area.id;
       block.setCssProps({
-        "grid-row": `${area.minRow + 1} / ${area.maxRow + 2}`,
-        "grid-column": `${area.minCol + 1} / ${area.maxCol + 2}`
+        "--sc-area-row": `${area.minRow + 1} / ${area.maxRow + 2}`,
+        "--sc-area-col": `${area.minCol + 1} / ${area.maxCol + 2}`
       });
       block.createDiv({ cls: "sc-builder-title", text: area.title });
       const spanRows = area.maxRow - area.minRow + 1;
@@ -5786,7 +5786,7 @@ var SpecialCalloutsSettingTab = class extends import_obsidian7.PluginSettingTab 
       const emptyCard = container.createDiv({ cls: "sc-settings-empty" });
       const emptyIcon = emptyCard.createDiv({ cls: "sc-settings-empty-icon" });
       (0, import_obsidian7.setIcon)(emptyIcon, "layout-grid");
-      emptyCard.createEl("h4", { text: "No Multi-Callout Presets Saved" });
+      emptyCard.createDiv({ text: "No Multi-Callout Presets Saved", cls: "sc-settings-empty-title" });
       emptyCard.createEl("p", {
         text: "Design reusable dashboard grids with custom box colors, icons, and layouts.",
         cls: "sc-section-desc"
@@ -5821,7 +5821,7 @@ var SpecialCalloutsSettingTab = class extends import_obsidian7.PluginSettingTab 
         const bg = grad || ((box == null ? void 0 : box.bgColor) ? `color-mix(in srgb, ${box.bgColor} 18%, transparent)` : "var(--background-secondary)");
         const border = (box == null ? void 0 : box.borderColor) || (box == null ? void 0 : box.bgColor) || "var(--background-modifier-border)";
         miniBox.setCssProps({
-          "grid-area": areaId,
+          "--sc-mini-area": areaId,
           "--sc-mini-bg": bg,
           "--sc-mini-border": border,
           "--sc-mini-title": (box == null ? void 0 : box.titleColor) || "var(--text-normal)"
@@ -6041,7 +6041,9 @@ var SpecialCalloutsSettingTab = class extends import_obsidian7.PluginSettingTab 
     updateLivePreview();
     new import_obsidian7.Setting(defaultsCard).setName("Border Width & Style").setDesc("Default outline thickness and line pattern").addDropdown((drop) => {
       drop.addOption("", "Default Width");
-      ["1px", "2px", "3px", "4px", "5px", "6px"].forEach((w) => drop.addOption(w, w));
+      for (const w of ["1px", "2px", "3px", "4px", "5px", "6px"]) {
+        drop.addOption(w, w);
+      }
       drop.setValue(u.borderWidth || "");
       drop.onChange((val) => {
         u.borderWidth = val;
@@ -6049,9 +6051,9 @@ var SpecialCalloutsSettingTab = class extends import_obsidian7.PluginSettingTab 
       });
     }).addDropdown((drop) => {
       drop.addOption("", "Default");
-      ["solid", "dashed", "dotted", "double", "groove", "none"].forEach(
-        (s) => drop.addOption(s, s.charAt(0).toUpperCase() + s.slice(1))
-      );
+      for (const s of ["solid", "dashed", "dotted", "double", "groove", "none"]) {
+        drop.addOption(s, s.charAt(0).toUpperCase() + s.slice(1));
+      }
       drop.setValue(u.borderStyle || "");
       drop.onChange((val) => {
         u.borderStyle = val;
@@ -6067,7 +6069,9 @@ var SpecialCalloutsSettingTab = class extends import_obsidian7.PluginSettingTab 
     });
     new import_obsidian7.Setting(defaultsCard).setName("Default List Columns").setDesc("Default column count for bullet and numbered lists").addDropdown((drop) => {
       drop.addOption("1", "Normal (1 Column)");
-      ["2", "3", "4", "5", "6"].forEach((n) => drop.addOption(n, `${n} Columns`));
+      for (const n of ["2", "3", "4", "5", "6"]) {
+        drop.addOption(n, `${n} Columns`);
+      }
       drop.setValue((u.col || 1).toString());
       drop.onChange((val) => {
         u.col = parseInt(val, 10) || 1;
@@ -6294,7 +6298,7 @@ var SpecialCalloutsSettingTab = class extends import_obsidian7.PluginSettingTab 
   createGuideTable(container, title, rows) {
     const section = container.createDiv({ cls: "sc-guide-card" });
     if (title) {
-      section.createEl("h4", { text: title, cls: "sc-guide-heading" });
+      section.createDiv({ text: title, cls: "sc-guide-heading" });
     }
     const table = section.createEl("table", { cls: "sc-guide-table" });
     rows.forEach(([param, desc]) => {
@@ -6306,7 +6310,7 @@ var SpecialCalloutsSettingTab = class extends import_obsidian7.PluginSettingTab 
   }
   createGuideCodeCard(container, title, syntax, desc) {
     const card = container.createDiv({ cls: "sc-guide-card" });
-    card.createEl("h4", { text: title, cls: "sc-guide-heading" });
+    card.createDiv({ text: title, cls: "sc-guide-heading" });
     const pre = card.createEl("pre", { cls: "sc-guide-pre" });
     pre.createEl("code", { text: syntax });
     card.createEl("p", { text: desc, cls: "sc-guide-desc" });

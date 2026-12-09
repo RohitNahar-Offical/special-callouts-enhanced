@@ -414,7 +414,9 @@ export function createBorderStyleSetting(
         .setName('Border Style')
         .setDesc('Choose CSS border pattern')
         .addDropdown(drop => {
-            BORDER_STYLES.forEach(s => drop.addOption(s.value, s.label));
+            for (const s of BORDER_STYLES) {
+                drop.addOption(s.value, s.label);
+            }
             drop.setValue(currentStyle || 'solid');
             drop.onChange(val => onChange(val));
         });
@@ -432,7 +434,9 @@ export function createFontSetting(
         .setName('Font Family')
         .setDesc('Typography style for callout text')
         .addDropdown(drop => {
-            FONT_OPTIONS.forEach(f => drop.addOption(f.value, f.label));
+            for (const f of FONT_OPTIONS) {
+                drop.addOption(f.value, f.label);
+            }
             drop.setValue(currentFont || '');
             drop.onChange(val => onChange(val));
         });

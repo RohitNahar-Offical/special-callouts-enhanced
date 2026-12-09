@@ -1311,8 +1311,8 @@ export class MultiColumnBuilderModal extends BaseScModal {
             const block = gridCanvas.createDiv({ cls: `sc-builder-block${isSelected ? ' is-selected' : ''}` });
             block.dataset.areaId = area.id;
             block.setCssProps({
-                'grid-row': `${area.minRow + 1} / ${area.maxRow + 2}`,
-                'grid-column': `${area.minCol + 1} / ${area.maxCol + 2}`
+                '--sc-area-row': `${area.minRow + 1} / ${area.maxRow + 2}`,
+                '--sc-area-col': `${area.minCol + 1} / ${area.maxCol + 2}`
             });
 
             block.createDiv({ cls: 'sc-builder-title', text: area.title });
