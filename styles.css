@@ -265,17 +265,34 @@ body .callout.callout[data-callout="multi-callout"]>.callout-content {
     padding: 0;
 }
 
-/* Live callout preview inside modal dialogs */
+/* Live callout preview & standardized callout icon sizing across all modes */
+body .callout .callout-title .callout-icon,
 .sc-live-callout .callout-icon {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    min-width: var(--icon-size, 18px);
+    min-height: var(--icon-size, 18px);
+    flex-shrink: 0;
 }
 
+body .callout .callout-title .callout-icon svg,
+.markdown-rendered .callout .callout-title .callout-icon svg,
+.markdown-preview-view .callout .callout-title .callout-icon svg,
+.cm-embed-block .callout .callout-title .callout-icon svg,
 .sc-live-callout .callout-icon svg {
-    display: inline-block;
-    width: 16px;
-    height: 16px;
+    display: block;
+    width: var(--icon-size, 18px);
+    height: var(--icon-size, 18px);
+    min-width: var(--icon-size, 18px);
+    min-height: var(--icon-size, 18px);
+    flex-shrink: 0;
+}
+
+body .callout .callout-title .callout-icon.sc-has-animated-icon svg,
+.sc-live-callout .callout-icon.sc-has-animated-icon svg {
+    transform: scale(1.15);
+    transform-origin: center center;
 }
 
 /* Gradient background */
@@ -5322,4 +5339,175 @@ p.sc-wrapper-p,
 
 .sc-changelog-sponsor-btn {
     cursor: pointer;
+}
+
+/* ── Grid Icon Picker Modal (Colorful Folders style) ── */
+.modal.sc-icon-picker-modal-container {
+    width: min(520px, 92vw);
+    max-width: 520px;
+    max-height: 88vh;
+    border-radius: 12px;
+    padding: 0;
+    overflow: hidden;
+}
+
+.sc-icon-picker-modal {
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.sc-icon-picker-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 18px 24px 12px;
+    border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.sc-icon-picker-title {
+    font-size: 1.15em;
+    font-weight: 700;
+    color: var(--text-normal);
+}
+
+.sc-icon-picker-count {
+    font-size: 0.78em;
+    color: var(--text-muted);
+    background: var(--background-secondary);
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--background-modifier-border);
+}
+
+.sc-icon-picker-body {
+    padding: 14px 24px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.sc-icon-picker-search-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 0 12px;
+    border-radius: 8px;
+    border: 1px solid var(--background-modifier-border);
+    background-color: var(--background-secondary);
+    box-sizing: border-box;
+    transition: border-color 0.15s ease;
+}
+
+.sc-icon-picker-search-wrap:focus-within {
+    border-color: var(--interactive-accent);
+}
+
+.sc-icon-picker-search-icon {
+    flex-shrink: 0;
+    pointer-events: none;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.sc-icon-picker-search-icon svg {
+    width: 16px;
+    height: 16px;
+}
+
+.modal.sc-icon-picker-modal-container input.sc-icon-picker-search-input {
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+    padding: 8px 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-normal);
+    font-size: 0.9em;
+    box-sizing: border-box;
+}
+
+.modal.sc-icon-picker-modal-container input.sc-icon-picker-search-input:focus {
+    outline: none;
+    box-shadow: none;
+}
+
+.sc-icon-picker-grid {
+    position: relative;
+    height: 340px;
+    max-height: 52vh;
+    overflow-y: auto;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 10px;
+    padding: 10px;
+    background-color: var(--background-secondary-alt);
+}
+
+.sc-vgrid-viewport {
+    position: relative;
+    width: 100%;
+    height: var(--sc-vgrid-height, 0px);
+}
+
+.sc-vgrid-cell {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: var(--sc-cell-size, 48px);
+    height: var(--sc-cell-size, 48px);
+    transform: translate3d(var(--sc-cell-x, 0px), var(--sc-cell-y, 0px), 0);
+}
+
+.sc-icon-grid-cell {
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    color: var(--text-normal);
+    transition: background-color 0.1s ease, color 0.1s ease;
+}
+
+.sc-icon-grid-cell:hover {
+    background-color: var(--background-modifier-hover);
+}
+
+.sc-icon-grid-cell.is-selected {
+    background-color: var(--interactive-accent);
+    color: var(--text-on-accent);
+}
+
+.sc-icon-grid-cell svg {
+    width: 22px;
+    height: 22px;
+}
+
+.sc-vgrid-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    min-height: 120px;
+    color: var(--text-muted);
+    font-size: 0.9em;
+}
+
+.sc-icon-picker-footer {
+    padding: 10px 24px 14px;
+    border-top: 1px solid var(--background-modifier-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.82em;
+    color: var(--text-muted);
+}
+
+.sc-icon-picker-preview-name {
+    font-family: var(--font-monospace);
+    color: var(--text-normal);
 }

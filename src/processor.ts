@@ -7,7 +7,7 @@
 
 import { CalloutStyle, CalloutConfig, SpecialCalloutsSettings } from './types';
 import { BG_TINT_OPACITY, DEFAULT_CALLOUT_CONFIG, DEFAULT_STANDARD_STYLES, FONT_FAMILIES, FONT_SIZES, resolveCalloutType } from './constants';
-import { resolveGradientCss, applyTextBorder, createTransparentBg, debounce, toPx, neonStyles, isCssGradient } from './utils';
+import { resolveGradientCss, applyTextBorder, createTransparentBg, debounce, toPx, neonStyles, isCssGradient, normalizeSmilAnimation } from './utils';
 import { parseMetadata, parseGridLayout, extractMetadata } from './parser';
 import { setIcon } from 'obsidian';
 
@@ -69,6 +69,20 @@ export class CalloutProcessor {
         this.settings = settings;
         this.recomputeIndices();
         this.processedElements = new WeakMap();
+    }
+
+    /**
+     * Processes all existing callout elements inside a container (used on startup/layout ready).
+     */
+    reprocessContainer(root: HTMLElement | null | undefined): void {
+        if (!root) return;
+        const callouts = root.querySelectorAll<HTMLElement>('.callout');
+        for (let i = 0; i < callouts.length; i++) {
+            const el = callouts[i];
+            if (el.isConnected) {
+                this.processCallout(el);
+            }
+        }
     }
 
     /**
@@ -724,6 +738,14 @@ export class CalloutProcessor {
         if (!iconEl || !iconName) return;
 
         const apply = () => {
+            if (iconEl.querySelector('svg')?.getAttribute('data-sc-applied') === iconName) {
+                iconEl.removeClass('sc-hidden');
+                return;
+            }
+            const prevSvg = iconEl.querySelector('svg');
+            if (prevSvg && this.animatedSvgObserver) {
+                this.animatedSvgObserver.unobserve(prevSvg);
+            }
             iconEl.empty();
             setIcon(iconEl, iconName);
             if (!iconEl.querySelector('svg')) {
@@ -732,23 +754,36 @@ export class CalloutProcessor {
             }
             iconEl.removeClass('sc-hidden');
 
-            // SMIL animated SVG scroll recovery support
+            // SMIL animated SVG speed normalization & scroll recovery support
             const svg = iconEl.querySelector('svg');
             if (svg) {
                 svg.addClass('svg-icon');
-                if (svg.querySelector('animate, animateTransform, set')) {
+                svg.setAttribute('data-sc-applied', iconName);
+                const isAnimated = normalizeSmilAnimation(svg);
+                iconEl.toggleClass('sc-has-animated-icon', isAnimated);
+                if (isAnimated) {
+                    svg.removeAttribute('width');
+                    svg.removeAttribute('height');
                     this.trackAnimatedSvg(svg);
                 }
+                return true;
             }
+            iconEl.removeClass('sc-has-animated-icon');
+            return false;
         };
 
-        // Layer 1: Apply immediately
-        apply();
+        // Layer 1: Apply immediately; if icon isn't registered yet (e.g. cold boot), retry later
+        const applied = apply();
+        if (!applied) {
+            this.schedulePendingIconRetry(iconEl, iconName);
+        }
 
         // Layer 2: Next tick override for Obsidian's post-render pencil reset
         const timerId = window.setTimeout(() => {
             this.allPendingTimeouts.delete(timerId);
-            apply();
+            if (!apply()) {
+                this.schedulePendingIconRetry(iconEl, iconName);
+            }
         }, 0);
         this.allPendingTimeouts.add(timerId);
 
@@ -762,7 +797,9 @@ export class CalloutProcessor {
                 }
                 observer.disconnect();
                 this.activeObservers.delete(observer);
-                apply();
+                if (!apply()) {
+                    this.schedulePendingIconRetry(iconEl, iconName);
+                }
             });
             this.activeObservers.add(observer);
             observer.observe(iconEl, { childList: true });
@@ -773,6 +810,59 @@ export class CalloutProcessor {
             }, 150);
             this.allPendingTimeouts.add(discTimerId);
         }
+    }
+
+    /**
+     * Retries applying an icon when an external icon pack hasn't finished registering on cold boot.
+     */
+    private schedulePendingIconRetry(iconEl: HTMLElement, iconName: string): void {
+        if (!iconEl.isConnected || iconEl.getAttribute('data-sc-retry-for') === iconName) return;
+        iconEl.setAttribute('data-sc-retry-for', iconName);
+
+        const delays = [400, 1200, 2500, 4500];
+        let step = 0;
+
+        const attempt = () => {
+            if (!iconEl.isConnected) return;
+            if (iconEl.querySelector('svg')?.getAttribute('data-sc-applied') === iconName) {
+                iconEl.removeAttribute('data-sc-retry-for');
+                return;
+            }
+            iconEl.empty();
+            setIcon(iconEl, iconName);
+            if (!iconEl.querySelector('svg')) {
+                const alt = iconName.startsWith('lucide-') ? iconName.slice(7) : `lucide-${iconName}`;
+                setIcon(iconEl, alt);
+            }
+            const svg = iconEl.querySelector('svg');
+            if (svg) {
+                iconEl.removeAttribute('data-sc-retry-for');
+                iconEl.removeClass('sc-hidden');
+                svg.addClass('svg-icon');
+                svg.setAttribute('data-sc-applied', iconName);
+                const isAnimated = normalizeSmilAnimation(svg);
+                iconEl.toggleClass('sc-has-animated-icon', isAnimated);
+                if (isAnimated) {
+                    svg.removeAttribute('width');
+                    svg.removeAttribute('height');
+                    this.trackAnimatedSvg(svg);
+                }
+                return;
+            }
+            if (step < delays.length) {
+                const id = window.setTimeout(() => {
+                    this.allPendingTimeouts.delete(id);
+                    attempt();
+                }, delays[step++]);
+                this.allPendingTimeouts.add(id);
+            }
+        };
+
+        const firstId = window.setTimeout(() => {
+            this.allPendingTimeouts.delete(firstId);
+            attempt();
+        }, delays[step++]);
+        this.allPendingTimeouts.add(firstId);
     }
 
     private trackAnimatedSvg(svg: SVGElement): void {

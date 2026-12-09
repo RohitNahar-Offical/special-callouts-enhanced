@@ -151,8 +151,15 @@ export default class SpecialCallouts extends Plugin {
             })
         );
 
-        // Defer post-update changelog check until layout is ready so cold boot stays instant
+        // Process already-mounted callouts & defer changelog check until layout is ready
         this.app.workspace.onLayoutReady(() => {
+            this.processor.reprocessContainer(this.app.workspace.containerEl);
+
+            const delayedScanTimer = window.setTimeout(() => {
+                this.processor.reprocessContainer(this.app.workspace.containerEl);
+            }, 1200);
+            this.register(() => window.clearTimeout(delayedScanTimer));
+
             const changelogTimer = window.setTimeout(() => {
                 void this.checkVersionChangelog();
             }, 1000);

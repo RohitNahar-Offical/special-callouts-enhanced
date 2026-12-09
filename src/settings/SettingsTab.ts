@@ -1362,13 +1362,17 @@ export class StandardStyleEditorModal extends BaseScModal {
         setIcon(pickIc, this.style.icon || 'pencil');
         const pickLabel = pickBtn.createSpan({ text: this.style.icon || 'Browse Icon...' });
         pickBtn.onclick = () => {
-            new IconPickerModal(this.app, (icon) => {
-                this.style.icon = icon;
-                pickLabel.textContent = icon || 'Browse Icon...';
-                pickIc.empty();
-                setIcon(pickIc, icon || 'pencil');
-                this.updateLivePreview();
-            }).open();
+            new IconPickerModal(
+                this.app,
+                (icon) => {
+                    this.style.icon = icon;
+                    pickLabel.textContent = icon || 'Browse Icon...';
+                    pickIc.empty();
+                    setIcon(pickIc, icon || 'pencil');
+                    this.updateLivePreview();
+                },
+                this.style.icon
+            ).open();
         };
 
         this.renderStudioFooter(contentEl, {

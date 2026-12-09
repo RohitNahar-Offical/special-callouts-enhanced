@@ -345,3 +345,89 @@ export function stripMultiCalloutContentLine(line: string): string | null {
     const stripped = line.replace(/^\s*(?:>\s?){1,2}/, '');
     return stripped;
 }
+
+function parseSmilTimeSec(val: string): number | null {
+    const m = /^([+-]?\d*\.?\d+)(ms|s)?$/i.exec(val.trim());
+    if (!m) return null;
+    const num = parseFloat(m[1]);
+    if (!Number.isFinite(num)) return null;
+    return m[2]?.toLowerCase() === 'ms' ? num / 1000 : num;
+}
+
+function formatSmilTimeSec(sec: number): string {
+    const rounded = Math.max(0.05, Math.round(sec * 1000) / 1000);
+    return `${rounded}s`;
+}
+
+/**
+ * Scales SMIL animation timings (`dur` and `begin` offsets) inside an SVG for smoother playback.
+ * Returns true if the SVG contains SMIL animation elements or SVG `<style>` animations.
+ */
+export function normalizeSmilAnimation(svg: SVGElement, speed = 0.35): boolean {
+    const anims = svg.querySelectorAll<SVGAnimationElement>('animate, animateTransform, animateMotion, set');
+    const styleTags = svg.querySelectorAll('style');
+    const hasCssAnim = Array.from(styleTags).some((s) => /animation(?:-duration)?\s*:|@keyframes/i.test(s.textContent || ''));
+    if (anims.length === 0 && !hasCssAnim) return false;
+
+    if (svg.getAttribute('data-sc-smil-scaled') === '1' || speed <= 0 || speed === 1) {
+        return true;
+    }
+
+    for (let i = 0; i < anims.length; i++) {
+        const anim = anims[i];
+        const rawDur = anim.getAttribute('dur');
+        if (rawDur) {
+            const parsedDur = parseSmilTimeSec(rawDur);
+            if (parsedDur !== null && parsedDur > 0) {
+                anim.setAttribute('dur', formatSmilTimeSec(parsedDur / speed));
+            }
+        }
+
+        const rawBegin = anim.getAttribute('begin');
+        if (rawBegin && !rawBegin.includes('.click')) {
+            const parts = rawBegin.split(';').map(p => p.trim()).filter(Boolean);
+            const scaledParts: string[] = [];
+            for (let j = 0; j < parts.length; j++) {
+                const part = parts[j];
+                const numTime = parseSmilTimeSec(part);
+                if (numTime !== null) {
+                    scaledParts.push(`${Math.round((numTime / speed) * 1000) / 1000}s`);
+                    continue;
+                }
+                const syncMatch = /^([a-z0-9_-]+\.(?:begin|end))([+-]\d*\.?\d+(?:ms|s)?)?$/i.exec(part);
+                if (syncMatch && syncMatch[2]) {
+                    const off = parseSmilTimeSec(syncMatch[2]);
+                    if (off !== null) {
+                        const scaledOff = Math.round((off / speed) * 1000) / 1000;
+                        const sign = scaledOff >= 0 ? '+' : '';
+                        scaledParts.push(`${syncMatch[1]}${sign}${scaledOff}s`);
+                        continue;
+                    }
+                }
+                scaledParts.push(part);
+            }
+            if (scaledParts.length > 0) {
+                anim.setAttribute('begin', scaledParts.join(';'));
+            }
+        }
+    }
+
+    // Scale inline SVG <style> animation durations if present
+    for (let i = 0; i < styleTags.length; i++) {
+        const styleTag = styleTags[i];
+        const cssText = styleTag.textContent || '';
+        if (cssText && /\d*\.?\d+(?:ms|s)/i.test(cssText)) {
+            styleTag.textContent = cssText.replace(
+                /(animation(?:-duration)?\s*:[^;{}]*?)(\d*\.?\d+)(ms|s)/gi,
+                (_m, prefix: string, numStr: string, unit: string) => {
+                    const sec = parseSmilTimeSec(`${numStr}${unit}`);
+                    if (sec === null || sec <= 0) return _m;
+                    return `${prefix}${formatSmilTimeSec(sec / speed)}`;
+                }
+            );
+        }
+    }
+
+    svg.setAttribute('data-sc-smil-scaled', '1');
+    return true;
+}

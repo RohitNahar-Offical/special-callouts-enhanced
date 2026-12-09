@@ -6,7 +6,7 @@
 import { Setting, setIcon, App, Component, MarkdownRenderer, TextComponent, ColorComponent } from 'obsidian';
 import { CalloutStyle } from '../types';
 import { FONT_FAMILIES, FONT_SIZES } from '../constants';
-import { normalizeHex, toPx, neonStyles, resolveGradientCss } from '../utils';
+import { normalizeHex, toPx, neonStyles, resolveGradientCss, normalizeSmilAnimation } from '../utils';
 import { IconPickerModal } from '../modals/IconPickerModal';
 
 export const BORDER_STYLES = [
@@ -391,11 +391,15 @@ export function createIconSetting(
             btn.setIcon(currentIcon);
         }
         btn.onClick(() => {
-            new IconPickerModal(app, (selected) => {
-                btn.setButtonText(`Icon: ${selected}`);
-                btn.setIcon(selected);
-                onSelect(selected);
-            }).open();
+            new IconPickerModal(
+                app,
+                (selected) => {
+                    btn.setButtonText(`Icon: ${selected}`);
+                    btn.setIcon(selected);
+                    onSelect(selected);
+                },
+                currentIcon
+            ).open();
         });
     });
 
@@ -702,11 +706,28 @@ export function applyStyleToLivePreview(
 
     if (style.noIcon) {
         iconEl.addClass('sc-hidden');
+        iconEl.removeClass('sc-has-animated-icon');
     } else {
         iconEl.removeClass('sc-hidden');
         const iconName = style.icon || 'pencil';
         iconEl.empty();
         setIcon(iconEl, iconName);
+        if (!iconEl.querySelector('svg')) {
+            const alt = iconName.startsWith('lucide-') ? iconName.slice(7) : `lucide-${iconName}`;
+            setIcon(iconEl, alt);
+        }
+        const svg = iconEl.querySelector('svg');
+        if (svg) {
+            svg.addClass('svg-icon');
+            const isAnimated = normalizeSmilAnimation(svg);
+            iconEl.toggleClass('sc-has-animated-icon', isAnimated);
+            if (isAnimated) {
+                svg.removeAttribute('width');
+                svg.removeAttribute('height');
+            }
+        } else {
+            iconEl.removeClass('sc-has-animated-icon');
+        }
     }
 
     previewCard.setCssProps(cssProps);

@@ -744,6 +744,80 @@ function stripMultiCalloutContentLine(line) {
   const stripped = line.replace(/^\s*(?:>\s?){1,2}/, "");
   return stripped;
 }
+function parseSmilTimeSec(val) {
+  var _a;
+  const m = /^([+-]?\d*\.?\d+)(ms|s)?$/i.exec(val.trim());
+  if (!m) return null;
+  const num = parseFloat(m[1]);
+  if (!Number.isFinite(num)) return null;
+  return ((_a = m[2]) == null ? void 0 : _a.toLowerCase()) === "ms" ? num / 1e3 : num;
+}
+function formatSmilTimeSec(sec) {
+  const rounded = Math.max(0.05, Math.round(sec * 1e3) / 1e3);
+  return `${rounded}s`;
+}
+function normalizeSmilAnimation(svg, speed = 0.35) {
+  const anims = svg.querySelectorAll("animate, animateTransform, animateMotion, set");
+  const styleTags = svg.querySelectorAll("style");
+  const hasCssAnim = Array.from(styleTags).some((s) => /animation(?:-duration)?\s*:|@keyframes/i.test(s.textContent || ""));
+  if (anims.length === 0 && !hasCssAnim) return false;
+  if (svg.getAttribute("data-sc-smil-scaled") === "1" || speed <= 0 || speed === 1) {
+    return true;
+  }
+  for (let i = 0; i < anims.length; i++) {
+    const anim = anims[i];
+    const rawDur = anim.getAttribute("dur");
+    if (rawDur) {
+      const parsedDur = parseSmilTimeSec(rawDur);
+      if (parsedDur !== null && parsedDur > 0) {
+        anim.setAttribute("dur", formatSmilTimeSec(parsedDur / speed));
+      }
+    }
+    const rawBegin = anim.getAttribute("begin");
+    if (rawBegin && !rawBegin.includes(".click")) {
+      const parts = rawBegin.split(";").map((p) => p.trim()).filter(Boolean);
+      const scaledParts = [];
+      for (let j = 0; j < parts.length; j++) {
+        const part = parts[j];
+        const numTime = parseSmilTimeSec(part);
+        if (numTime !== null) {
+          scaledParts.push(`${Math.round(numTime / speed * 1e3) / 1e3}s`);
+          continue;
+        }
+        const syncMatch = /^([a-z0-9_-]+\.(?:begin|end))([+-]\d*\.?\d+(?:ms|s)?)?$/i.exec(part);
+        if (syncMatch && syncMatch[2]) {
+          const off = parseSmilTimeSec(syncMatch[2]);
+          if (off !== null) {
+            const scaledOff = Math.round(off / speed * 1e3) / 1e3;
+            const sign = scaledOff >= 0 ? "+" : "";
+            scaledParts.push(`${syncMatch[1]}${sign}${scaledOff}s`);
+            continue;
+          }
+        }
+        scaledParts.push(part);
+      }
+      if (scaledParts.length > 0) {
+        anim.setAttribute("begin", scaledParts.join(";"));
+      }
+    }
+  }
+  for (let i = 0; i < styleTags.length; i++) {
+    const styleTag = styleTags[i];
+    const cssText = styleTag.textContent || "";
+    if (cssText && /\d*\.?\d+(?:ms|s)/i.test(cssText)) {
+      styleTag.textContent = cssText.replace(
+        /(animation(?:-duration)?\s*:[^;{}]*?)(\d*\.?\d+)(ms|s)/gi,
+        (_m, prefix, numStr, unit) => {
+          const sec = parseSmilTimeSec(`${numStr}${unit}`);
+          if (sec === null || sec <= 0) return _m;
+          return `${prefix}${formatSmilTimeSec(sec / speed)}`;
+        }
+      );
+    }
+  }
+  svg.setAttribute("data-sc-smil-scaled", "1");
+  return true;
+}
 
 // src/parser.ts
 var LAYOUT_REGEX = /(?:^|[\s,])(\d+(?:-\d+)?(?:[:,/]\d+(?:-\d+)?){1,4})(?:$|[\s,])/;
@@ -1287,6 +1361,19 @@ var CalloutProcessor = class {
     this.processedElements = /* @__PURE__ */ new WeakMap();
   }
   /**
+   * Processes all existing callout elements inside a container (used on startup/layout ready).
+   */
+  reprocessContainer(root) {
+    if (!root) return;
+    const callouts = root.querySelectorAll(".callout");
+    for (let i = 0; i < callouts.length; i++) {
+      const el = callouts[i];
+      if (el.isConnected) {
+        this.processCallout(el);
+      }
+    }
+  }
+  /**
    * Main entry point for processing a callout element with zero-allocation fast paths
    */
   processCallout(calloutEl) {
@@ -1823,6 +1910,15 @@ var CalloutProcessor = class {
   forceApplyIcon(iconEl, iconName) {
     if (!iconEl || !iconName) return;
     const apply = () => {
+      var _a;
+      if (((_a = iconEl.querySelector("svg")) == null ? void 0 : _a.getAttribute("data-sc-applied")) === iconName) {
+        iconEl.removeClass("sc-hidden");
+        return;
+      }
+      const prevSvg = iconEl.querySelector("svg");
+      if (prevSvg && this.animatedSvgObserver) {
+        this.animatedSvgObserver.unobserve(prevSvg);
+      }
       iconEl.empty();
       (0, import_obsidian.setIcon)(iconEl, iconName);
       if (!iconEl.querySelector("svg")) {
@@ -1833,15 +1929,28 @@ var CalloutProcessor = class {
       const svg = iconEl.querySelector("svg");
       if (svg) {
         svg.addClass("svg-icon");
-        if (svg.querySelector("animate, animateTransform, set")) {
+        svg.setAttribute("data-sc-applied", iconName);
+        const isAnimated = normalizeSmilAnimation(svg);
+        iconEl.toggleClass("sc-has-animated-icon", isAnimated);
+        if (isAnimated) {
+          svg.removeAttribute("width");
+          svg.removeAttribute("height");
           this.trackAnimatedSvg(svg);
         }
+        return true;
       }
+      iconEl.removeClass("sc-has-animated-icon");
+      return false;
     };
-    apply();
+    const applied = apply();
+    if (!applied) {
+      this.schedulePendingIconRetry(iconEl, iconName);
+    }
     const timerId = window.setTimeout(() => {
       this.allPendingTimeouts.delete(timerId);
-      apply();
+      if (!apply()) {
+        this.schedulePendingIconRetry(iconEl, iconName);
+      }
     }, 0);
     this.allPendingTimeouts.add(timerId);
     if (typeof MutationObserver !== "undefined") {
@@ -1853,7 +1962,9 @@ var CalloutProcessor = class {
         }
         observer.disconnect();
         this.activeObservers.delete(observer);
-        apply();
+        if (!apply()) {
+          this.schedulePendingIconRetry(iconEl, iconName);
+        }
       });
       this.activeObservers.add(observer);
       observer.observe(iconEl, { childList: true });
@@ -1864,6 +1975,56 @@ var CalloutProcessor = class {
       }, 150);
       this.allPendingTimeouts.add(discTimerId);
     }
+  }
+  /**
+   * Retries applying an icon when an external icon pack hasn't finished registering on cold boot.
+   */
+  schedulePendingIconRetry(iconEl, iconName) {
+    if (!iconEl.isConnected || iconEl.getAttribute("data-sc-retry-for") === iconName) return;
+    iconEl.setAttribute("data-sc-retry-for", iconName);
+    const delays = [400, 1200, 2500, 4500];
+    let step = 0;
+    const attempt = () => {
+      var _a;
+      if (!iconEl.isConnected) return;
+      if (((_a = iconEl.querySelector("svg")) == null ? void 0 : _a.getAttribute("data-sc-applied")) === iconName) {
+        iconEl.removeAttribute("data-sc-retry-for");
+        return;
+      }
+      iconEl.empty();
+      (0, import_obsidian.setIcon)(iconEl, iconName);
+      if (!iconEl.querySelector("svg")) {
+        const alt = iconName.startsWith("lucide-") ? iconName.slice(7) : `lucide-${iconName}`;
+        (0, import_obsidian.setIcon)(iconEl, alt);
+      }
+      const svg = iconEl.querySelector("svg");
+      if (svg) {
+        iconEl.removeAttribute("data-sc-retry-for");
+        iconEl.removeClass("sc-hidden");
+        svg.addClass("svg-icon");
+        svg.setAttribute("data-sc-applied", iconName);
+        const isAnimated = normalizeSmilAnimation(svg);
+        iconEl.toggleClass("sc-has-animated-icon", isAnimated);
+        if (isAnimated) {
+          svg.removeAttribute("width");
+          svg.removeAttribute("height");
+          this.trackAnimatedSvg(svg);
+        }
+        return;
+      }
+      if (step < delays.length) {
+        const id = window.setTimeout(() => {
+          this.allPendingTimeouts.delete(id);
+          attempt();
+        }, delays[step++]);
+        this.allPendingTimeouts.add(id);
+      }
+    };
+    const firstId = window.setTimeout(() => {
+      this.allPendingTimeouts.delete(firstId);
+      attempt();
+    }, delays[step++]);
+    this.allPendingTimeouts.add(firstId);
   }
   trackAnimatedSvg(svg) {
     var _a;
@@ -1913,33 +2074,293 @@ var import_obsidian3 = require("obsidian");
 
 // src/modals/IconPickerModal.ts
 var import_obsidian2 = require("obsidian");
-var cachedIconIds = null;
-var IconPickerModal = class extends import_obsidian2.FuzzySuggestModal {
-  constructor(app, onChoose) {
-    super(app);
-    this.onChoose = onChoose;
-    this.setPlaceholder("Search for an icon... (e.g. star, pencil, flame)");
+
+// src/ui/VirtualizedIconGrid.ts
+function calculateVirtualGridWindow(itemCount, scrollTop, viewportHeight, contentWidth, itemSize, gap, overscanRows) {
+  const count = Math.max(0, itemCount);
+  const size = Math.max(1, itemSize);
+  const safeGap = Math.max(0, gap);
+  const stride = size + safeGap;
+  const columns = Math.max(1, Math.floor((Math.max(0, contentWidth) + safeGap) / stride));
+  const rowCount = Math.ceil(count / columns);
+  const totalHeight = rowCount > 0 ? rowCount * size + (rowCount - 1) * safeGap : 0;
+  if (count === 0) {
+    return { columns, startIndex: 0, endIndex: 0, totalHeight: 0 };
   }
-  getItems() {
-    if (!cachedIconIds) {
-      cachedIconIds = (0, import_obsidian2.getIconIds)();
+  const safeScrollTop = Math.max(0, scrollTop);
+  const safeViewportHeight = Math.max(size, viewportHeight);
+  const safeOverscan = Math.max(0, overscanRows);
+  const startRow = Math.max(0, Math.floor(safeScrollTop / stride) - safeOverscan);
+  const endRow = Math.min(
+    rowCount,
+    Math.ceil((safeScrollTop + safeViewportHeight) / stride) + safeOverscan
+  );
+  return {
+    columns,
+    startIndex: Math.min(count, startRow * columns),
+    endIndex: Math.min(count, endRow * columns),
+    totalHeight
+  };
+}
+var VirtualizedIconGrid = class {
+  constructor(options) {
+    this.renderedCells = /* @__PURE__ */ new Map();
+    this.items = [];
+    this.columns = 1;
+    this.frame = null;
+    this.emptyEl = null;
+    this.destroyed = false;
+    this.resizeObserver = null;
+    this.cachedContentWidth = null;
+    this.cachedClientHeight = null;
+    this.handleScroll = () => {
+      this.scheduleRender();
+    };
+    var _a;
+    this.container = options.container;
+    this.itemSize = Math.max(1, options.itemSize);
+    this.gap = Math.max(0, options.gap);
+    this.overscanRows = Math.max(0, (_a = options.overscanRows) != null ? _a : 2);
+    this.renderItem = options.renderItem;
+    this.container.empty();
+    this.container.addClass("sc-vgrid-container");
+    this.viewportEl = this.container.createDiv({ cls: "sc-vgrid-viewport" });
+    this.container.addEventListener("scroll", this.handleScroll, { passive: true });
+    if (typeof ResizeObserver !== "undefined") {
+      this.resizeObserver = new ResizeObserver(() => {
+        this.cachedContentWidth = null;
+        this.cachedClientHeight = null;
+        this.scheduleRender();
+      });
+      this.resizeObserver.observe(this.container);
     }
-    return cachedIconIds;
   }
-  getItemText(icon) {
-    return icon;
+  setItems(items, emptyMessage = "", resetScroll = true) {
+    if (this.destroyed) return;
+    this.items = items;
+    this.clearRenderedCells();
+    if (resetScroll) {
+      this.container.scrollTop = 0;
+    }
+    if (items.length === 0) {
+      this.viewportEl.setCssProps({ "--sc-vgrid-height": "0px" });
+      this.showEmpty(emptyMessage);
+      return;
+    }
+    this.hideEmpty();
+    this.renderNow();
   }
-  renderSuggestion(match, el) {
-    const icon = match.item;
-    el.addClass("sc-icon-item");
-    const iconContainer = el.createDiv();
-    iconContainer.addClass("sc-icon-container");
-    (0, import_obsidian2.setIcon)(iconContainer, icon);
-    const textDiv = el.createDiv({ text: icon });
-    textDiv.addClass("sc-font-sm");
+  destroy() {
+    var _a;
+    if (this.destroyed) return;
+    this.destroyed = true;
+    if (this.frame !== null) {
+      window.cancelAnimationFrame(this.frame);
+      this.frame = null;
+    }
+    this.container.removeEventListener("scroll", this.handleScroll);
+    (_a = this.resizeObserver) == null ? void 0 : _a.disconnect();
+    this.resizeObserver = null;
+    this.clearRenderedCells();
+    this.hideEmpty();
   }
-  onChooseItem(icon, _evt) {
-    this.onChoose(icon);
+  scheduleRender() {
+    if (this.destroyed || this.frame !== null) return;
+    this.frame = window.requestAnimationFrame(() => {
+      this.frame = null;
+      this.renderNow();
+    });
+  }
+  renderNow() {
+    if (this.destroyed || this.items.length === 0) return;
+    if (this.cachedContentWidth === null) {
+      const style = getComputedStyle(this.container);
+      const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+      this.cachedContentWidth = Math.max(this.itemSize, this.container.clientWidth - padX);
+    }
+    if (this.cachedClientHeight === null) {
+      this.cachedClientHeight = Math.max(this.itemSize, this.container.clientHeight || 340);
+    }
+    const win = calculateVirtualGridWindow(
+      this.items.length,
+      this.container.scrollTop,
+      this.cachedClientHeight,
+      this.cachedContentWidth,
+      this.itemSize,
+      this.gap,
+      this.overscanRows
+    );
+    this.columns = win.columns;
+    this.viewportEl.setCssProps({ "--sc-vgrid-height": `${win.totalHeight}px` });
+    for (const [idx, cell] of this.renderedCells.entries()) {
+      if (idx < win.startIndex || idx >= win.endIndex) {
+        cell.remove();
+        this.renderedCells.delete(idx);
+      }
+    }
+    const totalGridWidth = this.columns * this.itemSize + (this.columns - 1) * this.gap;
+    const offsetX = Math.max(0, Math.floor((this.cachedContentWidth - totalGridWidth) / 2));
+    const stride = this.itemSize + this.gap;
+    for (let i = win.startIndex; i < win.endIndex; i++) {
+      const col = i % this.columns;
+      const row = Math.floor(i / this.columns);
+      const x = offsetX + col * stride;
+      const y = row * stride;
+      let cell = this.renderedCells.get(i);
+      if (!cell) {
+        cell = this.viewportEl.createDiv({ cls: "sc-vgrid-cell" });
+        this.renderItem(this.items[i], cell);
+        this.renderedCells.set(i, cell);
+      }
+      cell.setCssProps({
+        "--sc-cell-size": `${this.itemSize}px`,
+        "--sc-cell-x": `${x}px`,
+        "--sc-cell-y": `${y}px`
+      });
+    }
+  }
+  clearRenderedCells() {
+    for (const cell of this.renderedCells.values()) {
+      cell.remove();
+    }
+    this.renderedCells.clear();
+  }
+  showEmpty(message) {
+    if (!this.emptyEl) {
+      this.emptyEl = this.container.createDiv({ cls: "sc-vgrid-empty" });
+    }
+    this.emptyEl.setText(message || "No icons found");
+  }
+  hideEmpty() {
+    if (this.emptyEl) {
+      this.emptyEl.remove();
+      this.emptyEl = null;
+    }
+  }
+};
+
+// src/modals/IconPickerModal.ts
+var cachedIconIds = null;
+function getNormalizedLucideIcons() {
+  if (!cachedIconIds) {
+    const raw = typeof import_obsidian2.getIconIds === "function" ? (0, import_obsidian2.getIconIds)() : [];
+    cachedIconIds = Array.from(
+      new Set(raw.map((id) => id.startsWith("lucide-") ? id.slice(7) : id).filter((id) => id.length > 0))
+    );
+  }
+  return cachedIconIds;
+}
+var IconPickerModal = class extends import_obsidian2.Modal {
+  constructor(app, onChoose, currentIconId = "") {
+    super(app);
+    this.searchTimeout = null;
+    this.virtualGrid = null;
+    this.onChoose = onChoose;
+    this.currentIconId = currentIconId.replace(/^lucide-/, "");
+  }
+  onOpen() {
+    const { contentEl, modalEl } = this;
+    contentEl.empty();
+    modalEl.addClass("sc-icon-picker-modal-container");
+    contentEl.addClass("sc-icon-picker-modal");
+    const header = contentEl.createDiv({ cls: "sc-icon-picker-header" });
+    header.createDiv({ cls: "sc-icon-picker-title", text: "Choose an icon" });
+    const countBadge = header.createSpan({ cls: "sc-icon-picker-count" });
+    const body = contentEl.createDiv({ cls: "sc-icon-picker-body" });
+    const searchWrap = body.createDiv({ cls: "sc-icon-picker-search-wrap" });
+    const searchIconEl = searchWrap.createDiv({ cls: "sc-icon-picker-search-icon" });
+    (0, import_obsidian2.setIcon)(searchIconEl, "search");
+    const searchInput = searchWrap.createEl("input", {
+      type: "text",
+      cls: "sc-icon-picker-search-input",
+      attr: {
+        placeholder: "Search icons... (e.g. star, pencil, flame)"
+      }
+    });
+    const gridEl = body.createDiv({ cls: "sc-icon-picker-grid" });
+    const footer = body.createDiv({ cls: "sc-icon-picker-footer" });
+    const previewText = footer.createSpan({
+      cls: "sc-icon-picker-preview-name",
+      text: this.currentIconId ? `Selected: ${this.currentIconId}` : "Hover or click any icon to select"
+    });
+    const allIcons = getNormalizedLucideIcons();
+    const lowerNames = new Map(allIcons.map((id) => [id, id.toLowerCase()]));
+    const virtualGrid = new VirtualizedIconGrid({
+      container: gridEl,
+      itemSize: 48,
+      gap: 6,
+      renderItem: (id, cell) => {
+        const isSelected = this.currentIconId === id;
+        cell.addClass("sc-icon-grid-cell");
+        if (isSelected) {
+          cell.addClass("is-selected");
+        }
+        (0, import_obsidian2.setIcon)(cell, id);
+        if (!cell.querySelector("svg")) {
+          (0, import_obsidian2.setIcon)(cell, `lucide-${id}`);
+        }
+        const cellSvg = cell.querySelector("svg");
+        if (cellSvg) {
+          const isAnimated = normalizeSmilAnimation(cellSvg);
+          if (isAnimated) {
+            cellSvg.removeAttribute("width");
+            cellSvg.removeAttribute("height");
+          }
+        }
+        cell.title = id;
+        cell.onclick = () => {
+          this.onChoose(id);
+          this.close();
+        };
+        cell.onmouseenter = () => {
+          previewText.setText(id);
+        };
+        cell.onmouseleave = () => {
+          previewText.setText(
+            this.currentIconId ? `Selected: ${this.currentIconId}` : "Hover or click any icon to select"
+          );
+        };
+      }
+    });
+    this.virtualGrid = virtualGrid;
+    let currentFiltered = allIcons;
+    const renderIcons = (query) => {
+      const q = query.trim().toLowerCase();
+      currentFiltered = q ? allIcons.filter((id) => {
+        var _a;
+        return (_a = lowerNames.get(id)) == null ? void 0 : _a.includes(q);
+      }) : allIcons;
+      countBadge.setText(`${currentFiltered.length} icons`);
+      virtualGrid.setItems(currentFiltered, "No matching icons found");
+    };
+    renderIcons("");
+    searchInput.oninput = () => {
+      if (this.searchTimeout !== null) {
+        window.clearTimeout(this.searchTimeout);
+      }
+      this.searchTimeout = window.setTimeout(() => {
+        renderIcons(searchInput.value);
+      }, 120);
+    };
+    searchInput.onkeydown = (e) => {
+      if (e.key === "Enter" && currentFiltered.length > 0) {
+        e.preventDefault();
+        this.onChoose(currentFiltered[0]);
+        this.close();
+      }
+    };
+    const focusTimer = window.setTimeout(() => searchInput.focus(), 50);
+    this.searchTimeout = focusTimer;
+  }
+  onClose() {
+    var _a;
+    if (this.searchTimeout !== null) {
+      window.clearTimeout(this.searchTimeout);
+      this.searchTimeout = null;
+    }
+    (_a = this.virtualGrid) == null ? void 0 : _a.destroy();
+    this.virtualGrid = null;
+    this.contentEl.empty();
   }
 };
 
@@ -2269,11 +2690,28 @@ function applyStyleToLivePreview(previewCard, iconEl, titleInner, style) {
   }
   if (style.noIcon) {
     iconEl.addClass("sc-hidden");
+    iconEl.removeClass("sc-has-animated-icon");
   } else {
     iconEl.removeClass("sc-hidden");
     const iconName = style.icon || "pencil";
     iconEl.empty();
     (0, import_obsidian3.setIcon)(iconEl, iconName);
+    if (!iconEl.querySelector("svg")) {
+      const alt = iconName.startsWith("lucide-") ? iconName.slice(7) : `lucide-${iconName}`;
+      (0, import_obsidian3.setIcon)(iconEl, alt);
+    }
+    const svg = iconEl.querySelector("svg");
+    if (svg) {
+      svg.addClass("svg-icon");
+      const isAnimated = normalizeSmilAnimation(svg);
+      iconEl.toggleClass("sc-has-animated-icon", isAnimated);
+      if (isAnimated) {
+        svg.removeAttribute("width");
+        svg.removeAttribute("height");
+      }
+    } else {
+      iconEl.removeClass("sc-has-animated-icon");
+    }
   }
   previewCard.setCssProps(cssProps);
 }
@@ -3396,11 +3834,15 @@ var BaseScModal = class extends import_obsidian4.Modal {
     };
     renderPickBtn();
     pickBtn.onclick = () => {
-      new IconPickerModal(this.app, (selected) => {
-        draft.iconName = selected;
-        renderPickBtn();
-        opts.onChange();
-      }).open();
+      new IconPickerModal(
+        this.app,
+        (selected) => {
+          draft.iconName = selected;
+          renderPickBtn();
+          opts.onChange();
+        },
+        draft.iconName
+      ).open();
     };
     const hideBtn = iconCtrls.createEl("button", {
       type: "button",
@@ -6560,13 +7002,17 @@ var StandardStyleEditorModal = class extends BaseScModal {
     (0, import_obsidian7.setIcon)(pickIc, this.style.icon || "pencil");
     const pickLabel = pickBtn.createSpan({ text: this.style.icon || "Browse Icon..." });
     pickBtn.onclick = () => {
-      new IconPickerModal(this.app, (icon) => {
-        this.style.icon = icon;
-        pickLabel.textContent = icon || "Browse Icon...";
-        pickIc.empty();
-        (0, import_obsidian7.setIcon)(pickIc, icon || "pencil");
-        this.updateLivePreview();
-      }).open();
+      new IconPickerModal(
+        this.app,
+        (icon) => {
+          this.style.icon = icon;
+          pickLabel.textContent = icon || "Browse Icon...";
+          pickIc.empty();
+          (0, import_obsidian7.setIcon)(pickIc, icon || "pencil");
+          this.updateLivePreview();
+        },
+        this.style.icon
+      ).open();
     };
     this.renderStudioFooter(contentEl, {
       cancelLabel: "Cancel",
@@ -6839,6 +7285,11 @@ var SpecialCallouts = class extends import_obsidian9.Plugin {
       })
     );
     this.app.workspace.onLayoutReady(() => {
+      this.processor.reprocessContainer(this.app.workspace.containerEl);
+      const delayedScanTimer = window.setTimeout(() => {
+        this.processor.reprocessContainer(this.app.workspace.containerEl);
+      }, 1200);
+      this.register(() => window.clearTimeout(delayedScanTimer));
       const changelogTimer = window.setTimeout(() => {
         void this.checkVersionChangelog();
       }, 1e3);

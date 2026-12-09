@@ -1272,11 +1272,15 @@ export abstract class BaseScModal extends Modal {
         };
         renderPickBtn();
         pickBtn.onclick = () => {
-            new IconPickerModal(this.app, (selected: string) => {
-                draft.iconName = selected;
-                renderPickBtn();
-                opts.onChange();
-            }).open();
+            new IconPickerModal(
+                this.app,
+                (selected: string) => {
+                    draft.iconName = selected;
+                    renderPickBtn();
+                    opts.onChange();
+                },
+                draft.iconName
+            ).open();
         };
 
         const hideBtn = iconCtrls.createEl('button', {
